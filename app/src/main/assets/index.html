@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MediaSaver</title>
+<style>
+  *{box-sizing:border-box}
+  body{font-family:Tahoma,sans-serif;background:#f4f4f7;margin:0;padding:0;color:#333}
+  .app{max-width:820px;margin:0 auto}
+  header{
+    background:linear-gradient(135deg,#1f2937,#111827);
+    color:#fff;padding:18px 16px 16px;border-radius:0 0 18px 18px;
+    box-shadow:0 6px 20px rgba(0,0,0,.15)
+  }
+  header h1{font-size:18px;margin:0 0 4px;display:flex;align-items:center;gap:8px}
+  header p{font-size:12px;margin:0;color:#cbd5e1}
+  main{padding:16px 12px 84px}
+  .panel{display:none;background:#fff;padding:16px;border-radius:14px;box-shadow:0 4px 18px rgba(0,0,0,.06)}
+  .panel.active{display:block}
+  .panel h2{font-size:16px;margin:0 0 10px;display:flex;align-items:center;gap:8px}
+  .platform-badge{font-size:11px;padding:3px 9px;border-radius:20px;color:#fff}
+  .yt-badge{background:#ff0000}
+  .ig-badge{background:linear-gradient(135deg,#833ab4,#fd1d1d,#fcb045)}
+  input{
+    width:100%;padding:12px;border:1px solid #d1d5db;border-radius:10px;
+    font-size:14px;direction:ltr;margin-top:6px;outline:none
+  }
+  input:focus{border-color:#6366f1;box-shadow:0 0 0 3px rgba(99,102,241,.12)}
+  .btn-row{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+  button{
+    padding:11px 18px;background:linear-gradient(135deg,#833ab4,#fd1d1d,#fcb045);
+    color:#fff;border:none;border-radius:10px;font-size:14px;cursor:pointer;
+    font-family:inherit;transition:opacity .2s
+  }
+  button:active{opacity:.85}
+  button:disabled{background:#9ca3af;cursor:not-allowed}
+  .btn-secondary{background:#4b5563}
+  .btn-secondary:disabled{background:#cbd5e1}
+  .btn2{padding:8px 12px;border:none;border-radius:8px;font-size:12px;cursor:pointer;color:#fff;background:#2563eb;font-family:inherit}
+  .btn2:disabled{background:#cbd5e1}
+  .btn2.copy{background:#4b5563}
+  .btn2.play{background:#059669}
+  .err{color:#dc2626;margin-top:10px;font-size:13px;white-space:pre-wrap}
+  .status{margin-top:10px;color:#2563eb;font-size:13px;min-height:18px}
+  .bar{height:8px;background:#e5e7eb;border-radius:5px;overflow:hidden;margin-top:8px}
+  .bar > div{height:100%;background:linear-gradient(135deg,#833ab4,#fd1d1d);width:0%;transition:width .3s}
+  .card{border:1px solid #e5e7eb;border-radius:12px;padding:14px;margin-top:12px;background:#fafafa}
+  .card h3{margin:0 0 8px;font-size:14px}
+  .row{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+  .path{font-size:11px;color:#6b7280;direction:ltr;text-align:left;word-break:break-all}
+  .info{margin-top:12px}
+  .info img{max-width:130px;border-radius:10px;margin-bottom:8px}
+  .size-line{font-size:13px;color:#374151;margin:5px 0}
+  .size-line b{color:#059669}
+  .history{margin-top:20px}
+  .history h2{font-size:14px;color:#4b5563;margin:0 0 8px}
+  .bottom-nav{
+    position:fixed;bottom:0;left:0;right:0;display:flex;background:#fff;
+    border-top:1px solid #e5e7eb;z-index:1000;box-shadow:0 -4px 18px rgba(0,0,0,.06)
+  }
+  .bottom-nav button{
+    flex:1;padding:11px 0 10px;background:none;color:#6b7280;
+    font-size:13px;border-radius:0;border:none;font-family:inherit;
+    display:flex;flex-direction:column;align-items:center;gap:3px
+  }
+  .bottom-nav button .ico{font-size:18px}
+  .bottom-nav button.active{font-weight:bold}
+  .bottom-nav button.active[data-tab="youtube"]{color:#ff0000;background:#fff5f5}
+  .bottom-nav button.active[data-tab="instagram"]{color:#c13584;background:#fff5fa}
+  .hint{font-size:11px;color:#6b7280;margin-top:6px}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>🎬 MediaSaver</h1>
+    <p>دانلودر محلی یوتیوب و اینستاگرام — بدون سرور واسطه</p>
+  </header>
+
+  <main>
+    <section id="panel-youtube" class="panel active">
+      <h2><span class="platform-badge yt-badge">YouTube</span> دانلود از یوتیوب</h2>
+      <input id="yt-input" placeholder="https://www.youtube.com/watch?v=... یا Shorts">
+      <div class="btn-row">
+        <button id="yt-probe">بررسی لینک</button>
+        <button id="yt-reset" class="btn-secondary">لغو / ریست</button>
+      </div>
+      <div id="yt-err" class="err"></div>
+      <div id="yt-info" class="info"></div>
+      <div id="yt-options"></div>
+      <div id="yt-status" class="status"></div>
+      <div class="bar"><div id="yt-bar"></div></div>
+      <div class="hint">کیفیت‌های ۴۸۰p و ۷۲۰p با حجم تقریبی نمایش داده می‌شوند.</div>
+    </section>
+
+    <section id="panel-instagram" class="panel">
+      <h2><span class="platform-badge ig-badge">Instagram</span> دانلود Reels / پست</h2>
+      <input id="ig-input" placeholder="https://www.instagram.com/reel/...">
+      <div class="btn-row">
+        <button id="ig-probe">بررسی لینک</button>
+        <button id="ig-reset" class="btn-secondary">لغو / ریست</button>
+      </div>
+      <div id="ig-err" class="err"></div>
+      <div id="ig-info" class="info"></div>
+      <div id="ig-options"></div>
+      <div id="ig-status" class="status"></div>
+      <div class="bar"><div id="ig-bar"></div></div>
+      <div class="hint">اگر خطای Login داد، فایل cookies.txt را در مسیر اپ قرار دهید.</div>
+    </section>
+
+    <section class="history">
+      <h2>📁 فایل‌های ذخیره‌شده روی گوشی</h2>
+      <div id="history-list"></div>
+    </section>
+  </main>
+
+  <nav class="bottom-nav">
+    <button data-tab="youtube" class="active"><span class="ico">▶️</span> یوتیوب</button>
+    <button data-tab="instagram"><span class="ico">📷</span> اینستاگرام</button>
+  </nav>
+</div>
+
+<script>
+const platforms = {
+  youtube: {
+    input: document.getElementById('yt-input'),
+    probe: document.getElementById('yt-probe'),
+    reset: document.getElementById('yt-reset'),
+    err: document.getElementById('yt-err'),
+    info: document.getElementById('yt-info'),
+    options: document.getElementById('yt-options'),
+    status: document.getElementById('yt-status'),
+    bar: document.getElementById('yt-bar'),
+    panel: document.getElementById('panel-youtube')
+  },
+  instagram: {
+    input: document.getElementById('ig-input'),
+    probe: document.getElementById('ig-probe'),
+    reset: document.getElementById('ig-reset'),
+    err: document.getElementById('ig-err'),
+    info: document.getElementById('ig-info'),
+    options: document.getElementById('ig-options'),
+    status: document.getElementById('ig-status'),
+    bar: document.getElementById('ig-bar'),
+    panel: document.getElementById('panel-instagram')
+  }
+};
+const navButtons = document.querySelectorAll('.bottom-nav button');
+let active = 'youtube';
+let current = { url: '', title: '', platform: 'youtube', card: null };
+
+function switchTab(tab){
+  active = tab;
+  Object.keys(platforms).forEach(p => {
+    platforms[p].panel.classList.toggle('active', p === tab);
+  });
+  navButtons.forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+}
+
+navButtons.forEach(b => {
+  b.addEventListener('click', () => switchTab(b.dataset.tab));
+});
+
+function detectPlatform(url){
+  if(/youtube\.com|youtu\.be/i.test(url)) return 'youtube';
+  if(/instagram\.com|instagr\.am/i.test(url)) return 'instagram';
+  return '';
+}
+
+function clearPanel(p){
+  const el = platforms[p];
+  el.err.textContent = '';
+  el.info.innerHTML = '';
+  el.options.innerHTML = '';
+  el.status.textContent = '';
+  el.bar.style.width = '0%';
+}
+
+function startProbe(tab){
+  clearPanel(tab);
+  const url = platforms[tab].input.value.trim();
+  if(!url){
+    platforms[tab].err.textContent = 'لینک را وارد کنید';
+    return;
+  }
+  const detected = detectPlatform(url);
+  if(!detected){
+    platforms[tab].err.textContent = 'لینک یوتیوب یا اینستاگرام معتبر نیست';
+    return;
+  }
+  if(detected !== tab){
+    platforms[detected].input.value = url;
+    switchTab(detected);
+    tab = detected;
+    clearPanel(tab);
+  }
+  current.url = url;
+  current.title = '';
+  platforms[tab].probe.disabled = true;
+  platforms[tab].probe.textContent = 'در حال بررسی...';
+  platforms[tab].status.textContent = 'در حال بررسی لینک...';
+  Android.probeAsync(url);
+}
+
+platforms.youtube.probe.addEventListener('click', () => startProbe('youtube'));
+platforms.instagram.probe.addEventListener('click', () => startProbe('instagram'));
+
+platforms.youtube.reset.addEventListener('click', () => resetTab('youtube'));
+platforms.instagram.reset.addEventListener('click', () => resetTab('instagram'));
+
+function resetTab(tab){
+  Android.cancelAll();
+  clearPanel(tab);
+  platforms[tab].probe.disabled = false;
+  platforms[tab].probe.textContent = 'بررسی لینک';
+  platforms[tab].status.textContent = 'ریست شد. آماده برای لینک جدید.';
+  current.card = null;
+  Android.getHistoryAsync();
+}
+
+window.onProbeResult = (str) => {
+  let d;
+  try { d = JSON.parse(str); } catch(e) { return; }
+  const p = d.platform || active;
+  switchTab(p);
+  platforms[p].probe.disabled = false;
+  platforms[p].probe.textContent = 'بررسی لینک';
+  platforms[p].status.textContent = '';
+
+  if(d.error){
+    platforms[p].err.textContent = 'خطا: ' + d.error;
+    return;
+  }
+  current.platform = p;
+  current.title = d.title || 'video';
+  renderProbe(p, d);
+};
+
+window.onProbeError = (msg) => {
+  platforms[active].probe.disabled = false;
+  platforms[active].probe.textContent = 'بررسی لینک';
+  platforms[active].err.textContent = 'خطا: ' + msg;
+  platforms[active].status.textContent = '';
+};
+
+function renderProbe(p, d){
+  const el = platforms[p];
+  let s = '';
+  if(d.thumbnail) s += '<img src="' + d.thumbnail + '">';
+  s += '<div><b>عنوان:</b> ' + (d.title || '-') + '</div>';
+  if(d.duration) s += '<div style="font-size:12px;color:#6b7280">مدت: ' + d.duration + ' ثانیه</div>';
+  el.info.innerHTML = s;
+
+  el.options.innerHTML = '';
+  const opts = d.options || [];
+  if(!opts.length){
+    el.err.textContent = 'هیچ کیفیتی پیدا نشد.';
+    return;
+  }
+  opts.forEach(o => {
+    const card = document.createElement('div');
+    card.className = 'card';
+    const sizeTxt = (o.total_size_mb !== null && o.total_size_mb !== undefined)
+      ? ('~' + o.total_size_mb + ' MB') : 'نامشخص';
+    let detail = '';
+    if(o.video_size_mb !== null && o.video_size_mb !== undefined){
+      detail = 'ویدیو: ~' + o.video_size_mb + ' MB';
+      if(o.audio_size_mb && o.audio_size_mb > 0) detail += ' + صدا: ~' + o.audio_size_mb + ' MB';
+      else if(o.has_audio) detail += ' (با صدای داخلی)';
+    } else {
+      detail = 'حجم دقیق نامشخص';
+    }
+    card.innerHTML = `
+      <h3>${o.label}</h3>
+      <div class="size-line">حجم تقریبی کل: <b>${sizeTxt}</b></div>
+      <div class="path">${detail}</div>
+      <div class="row">
+        <button class="btn2 dl-btn">${p === 'youtube' ? 'دانلود این کیفیت' : 'دانلود بهترین کیفیت'}</button>
+      </div>
+      <div class="dl-progress" style="display:none">
+        <div class="bar"><div class="dl-p"></div></div>
+        <div class="dl-msg status" style="margin-top:6px"></div>
+      </div>
+      <div class="dl-result"></div>
+    `;
+    card.querySelector('.dl-btn').addEventListener('click', () => startDownload(p, o, card));
+    el.options.appendChild(card);
+  });
+}
+
+function startDownload(p, o, card){
+  const el = platforms[p];
+  el.options.querySelectorAll('.dl-btn').forEach(b => b.disabled = true);
+  const prog = card.querySelector('.dl-progress');
+  const pEl = card.querySelector('.dl-p');
+  const msg = card.querySelector('.dl-msg');
+  const res = card.querySelector('.dl-result');
+  prog.style.display = 'block';
+  pEl.style.width = '0%';
+  msg.textContent = 'ارسال درخواست...';
+  res.innerHTML = '';
+  current.card = card;
+  current.platform = p;
+  el.status.textContent = 'شروع دانلود...';
+  Android.startDownloadAsync(current.url, o.v_fmt, o.a_fmt || '', o.label, current.title || 'video');
+}
+
+window.onProgress = (str) => {
+  let d;
+  try { d = JSON.parse(str); } catch(e) { return; }
+  const p = current.platform || active;
+  const el = platforms[p];
+  el.bar.style.width = (d.percent || 0) + '%';
+  el.status.textContent = d.message || '';
+  if(current.card){
+    const pEl = current.card.querySelector('.dl-p');
+    const msg = current.card.querySelector('.dl-msg');
+    if(pEl) pEl.style.width = (d.percent || 0) + '%';
+    if(msg) msg.textContent = d.message || '';
+  }
+};
+
+window.onDownloadDone = (str) => {
+  let d;
+  try { d = JSON.parse(str); } catch(e) { return; }
+  const p = current.platform || active;
+  const el = platforms[p];
+  el.status.textContent = 'تمام شد! فایل در Downloads/MediaSaver ذخیره شد.';
+  if(current.card){
+    const res = current.card.querySelector('.dl-result');
+    res.innerHTML = '';
+    (d.results || []).forEach(x => {
+      const box = document.createElement('div');
+      box.className = 'card';
+      box.style.background = '#eafaf0';
+      box.style.borderColor = '#b7e4c7';
+      const h = document.createElement('h3');
+      h.textContent = '✅ ' + x.label + ' آماده است (' + x.size_mb + ' MB)';
+      box.appendChild(h);
+      const row = document.createElement('div');
+      row.className = 'row';
+      const play = document.createElement('button');
+      play.className = 'btn2 play';
+      play.textContent = 'پخش ویدیو';
+      play.addEventListener('click', () => Android.openVideo(x.path));
+      const share = document.createElement('button');
+      share.className = 'btn2 copy';
+      share.textContent = 'اشتراک‌گذاری';
+      share.addEventListener('click', () => Android.shareVideo(x.path));
+      row.appendChild(play);
+      row.appendChild(share);
+      box.appendChild(row);
+      const path = document.createElement('div');
+      path.className = 'path';
+      path.textContent = x.path;
+      box.appendChild(path);
+      res.appendChild(box);
+    });
+  }
+  el.options.querySelectorAll('.dl-btn').forEach(b => {
+    b.disabled = false;
+    b.textContent = p === 'youtube' ? 'دانلود این کیفیت' : 'دانلود بهترین کیفیت';
+  });
+  current.card = null;
+  Android.getHistoryAsync();
+};
+
+window.onDownloadError = (msg) => {
+  const p = current.platform || active;
+  const el = platforms[p];
+  el.status.textContent = 'خطا: ' + msg;
+  if(current.card){
+    const m = current.card.querySelector('.dl-msg');
+    if(m) m.textContent = 'خطا: ' + msg;
+  }
+  el.options.querySelectorAll('.dl-btn').forEach(b => {
+    b.disabled = false;
+    b.textContent = p === 'youtube' ? 'دانلود این کیفیت' : 'دانلود بهترین کیفیت';
+  });
+  current.card = null;
+};
+
+window.onHistoryResult = (str) => {
+  let arr;
+  try { arr = JSON.parse(str); } catch(e) { return; }
+  const list = document.getElementById('history-list');
+  list.innerHTML = '';
+  if(!arr.length){
+    list.innerHTML = '<div class="hint">هنوز فایلی ذخیره نشده است.</div>';
+    return;
+  }
+  arr.slice(0, 20).forEach(f => {
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.style.background = '#fff';
+    card.style.padding = '10px';
+    const name = document.createElement('div');
+    name.style.fontSize = '12px';
+    name.style.direction = 'ltr';
+    name.style.textAlign = 'left';
+    name.innerHTML = '<b>' + f.name + '</b> (' + f.size_mb + ' MB)';
+    card.appendChild(name);
+    const row = document.createElement('div');
+    row.className = 'row';
+    const play = document.createElement('button');
+    play.className = 'btn2 play';
+    play.textContent = 'پخش';
+    play.addEventListener('click', () => Android.openVideo(f.path));
+    const share = document.createElement('button');
+    share.className = 'btn2 copy';
+    share.textContent = 'اشتراک';
+    share.addEventListener('click', () => Android.shareVideo(f.path));
+    row.appendChild(play);
+    row.appendChild(share);
+    card.appendChild(row);
+    list.appendChild(card);
+  });
+};
+
+Android.getHistoryAsync();
+</script>
+</body>
+</html>
