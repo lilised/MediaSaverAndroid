@@ -37,7 +37,11 @@ def to_persian(n):
     return str(n).translate(str.maketrans('0123456789', '۰۱۲۳۴۵۶۷۸۹'))
 
 def valid(url):
-    return bool(re.match(r'(https?://)?(www\.)?(youtube\.com|youtu\.be|instagram\.com|instagr\.am)/.+', url, re.I))
+    # پشتیبانی از www، m، music و هر زیردامنه یوتیوب/اینستاگرام
+    return bool(re.match(
+        r'(https?://)?([a-z0-9-]+\.)*(youtube\.com|youtu\.be|instagram\.com|instagr\.am)/.+',
+        url, re.I
+    ))
 
 def detect_platform(url):
     if re.search(r'(youtube\.com|youtu\.be)', url, re.I):
@@ -118,13 +122,14 @@ def base_opts(platform=''):
         'fragment_retries': 5,
         'extractor_retries': 2,
         'overwrites': True,
-        # اولویت به کلاینت‌های موبایل برای عبور راحت‌تر از بررسی ربات یوتیوب
-        'extractor_args': {
-            'youtube': {
-                'player_client': ['android', 'ios', 'mweb', 'web']
-            }
-        },
     }
+    if platform == 'youtube':
+        # اجتناب از کلاینت‌های محدودشده android/ios و استفاده از tv/mweb/web
+        opts['extractor_args'] = {
+            'youtube': {
+                'player_client': ['tv', 'mweb', 'web_safari', 'web']
+            }
+        }
     if platform == 'instagram':
         opts['http_headers'] = {
             'User-Agent': 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 '
@@ -134,6 +139,24 @@ def base_opts(platform=''):
     if ck and os.path.exists(ck):
         opts['cookiefile'] = ck
     return opts
+
+def build_option_from_video(v, audio, audio_size, duration):
+    has_audio = v.get('acodec','none') != 'none'
+    v_size = estimate_size(v, duration)
+    total = None
+    if v_size is not None:
+        total = v_size + (0 if has_audio else (audio_size or 0))
+    a_fmt = '' if has_audio else (audio['format_id'] if audio else '')
+    return {
+        'v_fmt': v['format_id'],
+        'a_fmt': a_fmt,
+        'video_size_mb': round(v_size/1048576, 1) if v_size is not None else None,
+        'audio_size_mb': round(audio_size/1048576, 1) if (audio_size and not has_audio) else 0,
+        'total_size_mb': round(total/1048576, 1) if total is not None else None,
+        'has_audio': has_audio,
+        'height': v.get('height') or 0,
+        'width': v.get('width') or 0,
+    }
 
 def probe(url):
     url = (url or '').strip()
@@ -146,6 +169,8 @@ def probe(url):
     try:
         opts = base_opts(platform)
         opts['skip_download'] = True
+        opts['format'] = 'all'  # جلوگیری از خطای Requested format is not available
+        opts['ignore_no_formats_error'] = True
         with yt_dlp.YoutubeDL(opts) as ydl:
             info = ydl.extract_info(url, download=False)
     except Exception as ex:
@@ -165,43 +190,28 @@ def probe(url):
             actual_h = v.get('height') or target
             if actual_h in seen: continue
             seen.add(actual_h)
-            has_audio = v.get('acodec','none') != 'none'
-            v_size = estimate_size(v, duration)
-            total = None
-            if v_size is not None:
-                total = v_size + (0 if has_audio else (audio_size or 0))
-            a_fmt = '' if has_audio else (audio['format_id'] if audio else '')
-            if not has_audio and not a_fmt: continue
-            options.append({
-                'label': 'کیفیت ' + to_persian(actual_h) + 'p',
-                'v_fmt': v['format_id'],
-                'a_fmt': a_fmt,
-                'video_size_mb': round(v_size/1048576, 1) if v_size is not None else None,
-                'audio_size_mb': round(audio_size/1048576, 1) if (audio_size and not has_audio) else 0,
-                'total_size_mb': round(total/1048576, 1) if total is not None else None,
-                'has_audio': has_audio,
-            })
+            opt = build_option_from_video(v, audio, audio_size, duration)
+            if not opt['has_audio'] and not opt['a_fmt']:
+                continue
+            opt['label'] = 'کیفیت ' + to_persian(actual_h) + 'p'
+            options.append(opt)
+
+        # اگر 720p یا 480p نبود، حداقل بهترین کیفیت موجود را بده
+        if not options:
+            v = pick_best_video(formats)
+            if v:
+                opt = build_option_from_video(v, audio, audio_size, duration)
+                if opt['has_audio'] or opt['a_fmt']:
+                    h = opt['height']
+                    opt['label'] = ('بهترین کیفیت (' + to_persian(h) + 'p)') if h else 'بهترین کیفیت موجود'
+                    options.append(opt)
     else:
         v = pick_best_video(formats) if formats else None
         if v:
-            actual_h = v.get('height')
-            has_audio = v.get('acodec','none') != 'none'
-            v_size = estimate_size(v, duration)
-            total = None
-            if v_size is not None:
-                total = v_size + (0 if has_audio else (audio_size or 0))
-            a_fmt = '' if has_audio else (audio['format_id'] if audio else '')
-            w, h = v.get('width'), v.get('height')
-            label = ('بهترین کیفیت (' + str(w) + 'x' + str(h) + ')') if (w and h) else 'بهترین کیفیت موجود'
-            options.append({
-                'label': label,
-                'v_fmt': v['format_id'],
-                'a_fmt': a_fmt,
-                'video_size_mb': round(v_size/1048576, 1) if v_size is not None else None,
-                'audio_size_mb': round(audio_size/1048576, 1) if (audio_size and not has_audio) else 0,
-                'total_size_mb': round(total/1048576, 1) if total is not None else None,
-                'has_audio': has_audio,
-            })
+            opt = build_option_from_video(v, audio, audio_size, duration)
+            w, h = opt['width'], opt['height']
+            opt['label'] = ('بهترین کیفیت (' + str(w) + 'x' + str(h) + ')') if (w and h) else 'بهترین کیفیت موجود'
+            options.append(opt)
         else:
             v_size = info.get('filesize') or info.get('filesize_approx')
             options.append({
@@ -249,6 +259,7 @@ def download(url, v_fmt, a_fmt, label, title_hint):
         set_progress(5, 'استخراج اطلاعات و آماده‌سازی...')
         opts = base_opts(platform)
         opts['skip_download'] = True
+        opts['format'] = 'all'  # همین‌جا هم برای گرفتن متادیتا
         with yt_dlp.YoutubeDL(opts) as ydl:
             info = ydl.extract_info(url, download=False)
         if CANCEL_EVENT.is_set(): raise RuntimeError('لغو شد')
