@@ -1,9 +1,11 @@
 package com.mediasaver.app;
 
 import android.Manifest;
+import android.app.Dialog;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Color;
 import android.media.MediaCodec;
 import android.media.MediaExtractor;
 import android.media.MediaFormat;
@@ -13,10 +15,15 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.provider.MediaStore;
+import android.view.ViewGroup;
+import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.app.ActivityCompat;
@@ -29,14 +36,20 @@ import com.chaquo.python.android.AndroidPlatform;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -49,6 +62,10 @@ public class MainActivity extends AppCompatActivity {
     private PyObject pyModule;
     private final java.util.concurrent.ExecutorService executor = Executors.newCachedThreadPool();
     private final AtomicBoolean downloading = new AtomicBoolean(false);
+
+    private static final String MOBILE_CHROME_UA =
+            "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 " +
+            "(KHTML, like Gecko) Chrome/122.0.0.0 Mobile Safari/537.36";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -94,6 +111,191 @@ public class MainActivity extends AppCompatActivity {
         }
         return f;
     }
+
+    // ------------------ Login Dialog + Cookie extraction ------------------
+
+    private void openLoginDialog(final String platform) {
+        runOnUiThread(() -> {
+            CookieManager cm = CookieManager.getInstance();
+            cm.setAcceptCookie(true);
+            cm.removeAllCookies(null);
+            cm.flush();
+
+            LinearLayout root = new LinearLayout(this);
+            root.setOrientation(LinearLayout.VERTICAL);
+            root.setBackgroundColor(Color.WHITE);
+
+            LinearLayout topBar = new LinearLayout(this);
+            topBar.setOrientation(LinearLayout.HORIZONTAL);
+            topBar.setPadding(16, 24, 16, 12);
+            topBar.setBackgroundColor(Color.parseColor("#111827"));
+
+            TextView title = new TextView(this);
+            title.setText(platform.equals("instagram") ? "ورود به اینستاگرام" : "ورود به یوتیوب / گوگل");
+            title.setTextColor(Color.WHITE);
+            title.setTextSize(16);
+            title.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            topBar.addView(title);
+
+            Button saveBtn = new Button(this);
+            saveBtn.setText("ذخیره کوکی و بستن");
+            saveBtn.setAllCaps(false);
+            topBar.addView(saveBtn);
+
+            Button closeBtn = new Button(this);
+            closeBtn.setText("بستن");
+            closeBtn.setAllCaps(false);
+            topBar.addView(closeBtn);
+
+            final WebView loginView = new WebView(this);
+            WebSettings ls = loginView.getSettings();
+            ls.setJavaScriptEnabled(true);
+            ls.setDomStorageEnabled(true);
+            ls.setDatabaseEnabled(true);
+            ls.setUserAgentString(MOBILE_CHROME_UA);
+            ls.setLoadWithOverviewMode(true);
+            ls.setUseWideViewPort(true);
+            CookieManager.getInstance().setAcceptThirdPartyCookies(loginView, true);
+            loginView.setWebViewClient(new WebViewClient());
+
+            root.addView(topBar, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            root.addView(loginView, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+            final Dialog dialog = new Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+            dialog.setContentView(root);
+            dialog.setCancelable(true);
+
+            String startUrl;
+            if (platform.equals("instagram")) {
+                startUrl = "https://www.instagram.com/accounts/login/";
+            } else {
+                startUrl = "https://accounts.google.com/ServiceLogin?service=youtube&continue=https://m.youtube.com/";
+            }
+            loginView.loadUrl(startUrl);
+
+            saveBtn.setOnClickListener(v -> {
+                CookieManager.getInstance().flush();
+                String err = saveCookiesForPlatform(platform);
+                dialog.dismiss();
+                if (err == null) {
+                    sendJs("window.onCookiesSaved", platform);
+                } else {
+                    sendJs("window.onCookiesSaveError", err);
+                }
+            });
+
+            closeBtn.setOnClickListener(v -> dialog.dismiss());
+
+            dialog.show();
+        });
+    }
+
+    private String saveCookiesForPlatform(String platform) {
+        try {
+            CookieManager cm = CookieManager.getInstance();
+            File cookieFile = new File(outDir, "cookies.txt");
+
+            // خواندن کوکی‌های قبلی برای ادغام (اینستاگرام و یوتیوب همدیگر را پاک نکنند)
+            Map<String, String> cookieMap = new LinkedHashMap<>();
+            if (cookieFile.exists()) {
+                try (BufferedReader br = new BufferedReader(
+                        new InputStreamReader(new FileInputStream(cookieFile), StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = br.readLine()) != null) {
+                        if (line.trim().isEmpty() || line.startsWith("#")) continue;
+                        String[] parts = line.split("\t");
+                        if (parts.length >= 7) {
+                            String key = parts[0] + "\t" + parts[2] + "\t" + parts[5];
+                            cookieMap.put(key, line);
+                        }
+                    }
+                } catch (Exception ignored) {}
+            }
+
+            long expiry = System.currentTimeMillis() / 1000L + 86400L * 30;
+
+            if (platform.equals("instagram")) {
+                List<String> urls = Arrays.asList(
+                        "https://www.instagram.com",
+                        "https://instagram.com",
+                        "https://i.instagram.com",
+                        "https://www.instagram.com/accounts/login/"
+                );
+                collectCookies(cm, urls, ".instagram.com", expiry, cookieMap);
+            } else {
+                List<String> ytUrls = Arrays.asList(
+                        "https://www.youtube.com",
+                        "https://m.youtube.com",
+                        "https://studio.youtube.com"
+                );
+                collectCookies(cm, ytUrls, ".youtube.com", expiry, cookieMap);
+
+                List<String> googleUrls = Arrays.asList(
+                        "https://accounts.google.com",
+                        "https://www.google.com",
+                        "https://www.google.com/accounts"
+                );
+                collectCookies(cm, googleUrls, ".google.com", expiry, cookieMap);
+            }
+
+            try (OutputStream os = new FileOutputStream(cookieFile)) {
+                StringBuilder sb = new StringBuilder();
+                sb.append("# Netscape HTTP Cookie File\n");
+                for (String line : cookieMap.values()) {
+                    sb.append(line).append("\n");
+                }
+                os.write(sb.toString().getBytes(StandardCharsets.UTF_8));
+            }
+            return null;
+        } catch (Exception e) {
+            return e.getMessage() != null ? e.getMessage() : e.toString();
+        }
+    }
+
+    private void collectCookies(CookieManager cm, List<String> urls, String domain,
+                                long expiry, Map<String, String> cookieMap) {
+        for (String url : urls) {
+            String cookieStr = cm.getCookie(url);
+            if (cookieStr == null || cookieStr.trim().isEmpty()) continue;
+            String[] pairs = cookieStr.split(";");
+            for (String p : pairs) {
+                String pair = p.trim();
+                int eq = pair.indexOf('=');
+                if (eq <= 0) continue;
+                String name = pair.substring(0, eq).trim().replaceAll("[\\r\\n\\t]", "");
+                String value = pair.substring(eq + 1).trim().replaceAll("[\\r\\n\\t]", "");
+                if (name.isEmpty()) continue;
+                String line = domain + "\tTRUE\t/\tTRUE\t" + expiry + "\t" + name + "\t" + value;
+                String key = domain + "\t/\t" + name;
+                cookieMap.put(key, line);
+            }
+        }
+    }
+
+    private JSONObject getCookieStatusJson() {
+        JSONObject obj = new JSONObject();
+        boolean ig = false, yt = false;
+        try {
+            File f = new File(outDir, "cookies.txt");
+            if (f.exists()) {
+                try (BufferedReader br = new BufferedReader(
+                        new InputStreamReader(new FileInputStream(f), StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = br.readLine()) != null) {
+                        if (line.contains(".instagram.com")) ig = true;
+                        if (line.contains(".youtube.com") || line.contains(".google.com")) yt = true;
+                    }
+                }
+            }
+            obj.put("instagram", ig);
+            obj.put("youtube", yt);
+        } catch (Exception ignored) {}
+        return obj;
+    }
+
+    // ------------------ JS Bridge ------------------
 
     public class Bridge {
 
@@ -181,6 +383,20 @@ public class MainActivity extends AppCompatActivity {
         }
 
         @JavascriptInterface
+        public void openLogin(final String platform) {
+            openLoginDialog(platform);
+        }
+
+        @JavascriptInterface
+        public void getCookieStatusAsync() {
+            executor.execute(() -> {
+                try {
+                    sendJs("window.onCookieStatus", getCookieStatusJson().toString());
+                } catch (Exception ignored) {}
+            });
+        }
+
+        @JavascriptInterface
         public void getHistoryAsync() {
             executor.execute(() -> {
                 try {
@@ -236,6 +452,8 @@ public class MainActivity extends AppCompatActivity {
             });
         }
     }
+
+    // ------------------ File + Muxer helpers ------------------
 
     private String copyToPublicDownloads(File f) {
         try {

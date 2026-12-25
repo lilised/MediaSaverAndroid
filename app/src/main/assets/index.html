@@ -37,6 +37,8 @@
   button:disabled{background:#9ca3af;cursor:not-allowed}
   .btn-secondary{background:#4b5563}
   .btn-secondary:disabled{background:#cbd5e1}
+  .btn-login{background:#0f766e}
+  .btn-login.ok{background:#059669}
   .btn2{padding:8px 12px;border:none;border-radius:8px;font-size:12px;cursor:pointer;color:#fff;background:#2563eb;font-family:inherit}
   .btn2:disabled{background:#cbd5e1}
   .btn2.copy{background:#4b5563}
@@ -83,6 +85,9 @@
       <h2><span class="platform-badge yt-badge">YouTube</span> دانلود از یوتیوب</h2>
       <input id="yt-input" placeholder="https://www.youtube.com/watch?v=... یا Shorts">
       <div class="btn-row">
+        <button id="yt-login" class="btn-login">🔑 ورود و ذخیره کوکی یوتیوب</button>
+      </div>
+      <div class="btn-row">
         <button id="yt-probe">بررسی لینک</button>
         <button id="yt-reset" class="btn-secondary">لغو / ریست</button>
       </div>
@@ -91,12 +96,15 @@
       <div id="yt-options"></div>
       <div id="yt-status" class="status"></div>
       <div class="bar"><div id="yt-bar"></div></div>
-      <div class="hint">کیفیت‌های ۴۸۰p و ۷۲۰p با حجم تقریبی نمایش داده می‌شوند.</div>
+      <div class="hint">ابتدا یک‌بار «ورود و ذخیره کوکی» را بزنید تا خطای Sign in / bot check رفع شود. کیفیت‌های ۴۸۰p و ۷۲۰p با حجم تقریبی نمایش داده می‌شوند.</div>
     </section>
 
     <section id="panel-instagram" class="panel">
       <h2><span class="platform-badge ig-badge">Instagram</span> دانلود Reels / پست</h2>
       <input id="ig-input" placeholder="https://www.instagram.com/reel/...">
+      <div class="btn-row">
+        <button id="ig-login" class="btn-login">🔑 ورود و ذخیره کوکی اینستاگرام</button>
+      </div>
       <div class="btn-row">
         <button id="ig-probe">بررسی لینک</button>
         <button id="ig-reset" class="btn-secondary">لغو / ریست</button>
@@ -106,7 +114,7 @@
       <div id="ig-options"></div>
       <div id="ig-status" class="status"></div>
       <div class="bar"><div id="ig-bar"></div></div>
-      <div class="hint">اگر خطای Login داد، فایل cookies.txt را در مسیر اپ قرار دهید.</div>
+      <div class="hint">برای اینستاگرام هم اول «ورود و ذخیره کوکی» را بزنید تا خطای empty media response رفع شود.</div>
     </section>
 
     <section class="history">
@@ -127,6 +135,7 @@ const platforms = {
     input: document.getElementById('yt-input'),
     probe: document.getElementById('yt-probe'),
     reset: document.getElementById('yt-reset'),
+    login: document.getElementById('yt-login'),
     err: document.getElementById('yt-err'),
     info: document.getElementById('yt-info'),
     options: document.getElementById('yt-options'),
@@ -138,6 +147,7 @@ const platforms = {
     input: document.getElementById('ig-input'),
     probe: document.getElementById('ig-probe'),
     reset: document.getElementById('ig-reset'),
+    login: document.getElementById('ig-login'),
     err: document.getElementById('ig-err'),
     info: document.getElementById('ig-info'),
     options: document.getElementById('ig-options'),
@@ -209,6 +219,9 @@ platforms.instagram.probe.addEventListener('click', () => startProbe('instagram'
 platforms.youtube.reset.addEventListener('click', () => resetTab('youtube'));
 platforms.instagram.reset.addEventListener('click', () => resetTab('instagram'));
 
+platforms.youtube.login.addEventListener('click', () => Android.openLogin('youtube'));
+platforms.instagram.login.addEventListener('click', () => Android.openLogin('instagram'));
+
 function resetTab(tab){
   Android.cancelAll();
   clearPanel(tab);
@@ -218,6 +231,29 @@ function resetTab(tab){
   current.card = null;
   Android.getHistoryAsync();
 }
+
+window.onCookieStatus = (str) => {
+  try{
+    const d = JSON.parse(str);
+    platforms.youtube.login.classList.toggle('ok', !!d.youtube);
+    platforms.youtube.login.textContent = d.youtube
+      ? '✅ کوکی یوتیوب ذخیره شده (برای تغییر بزنید)'
+      : '🔑 ورود و ذخیره کوکی یوتیوب';
+    platforms.instagram.login.classList.toggle('ok', !!d.instagram);
+    platforms.instagram.login.textContent = d.instagram
+      ? '✅ کوکی اینستاگرام ذخیره شده (برای تغییر بزنید)'
+      : '🔑 ورود و ذخیره کوکی اینستاگرام';
+  }catch(e){}
+};
+
+window.onCookiesSaved = (platform) => {
+  platforms[platform].status.textContent = 'کوکی‌ها با موفقیت ذخیره شدند. حالا می‌توانید لینک را بررسی کنید.';
+  Android.getCookieStatusAsync();
+};
+
+window.onCookiesSaveError = (msg) => {
+  platforms[active].err.textContent = 'خطا در ذخیره کوکی: ' + msg;
+};
 
 window.onProbeResult = (str) => {
   let d;
@@ -418,6 +454,7 @@ window.onHistoryResult = (str) => {
   });
 };
 
+Android.getCookieStatusAsync();
 Android.getHistoryAsync();
 </script>
 </body>

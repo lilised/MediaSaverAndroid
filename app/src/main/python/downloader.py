@@ -118,10 +118,17 @@ def base_opts(platform=''):
         'fragment_retries': 5,
         'extractor_retries': 2,
         'overwrites': True,
+        # اولویت به کلاینت‌های موبایل برای عبور راحت‌تر از بررسی ربات یوتیوب
+        'extractor_args': {
+            'youtube': {
+                'player_client': ['android', 'ios', 'mweb', 'web']
+            }
+        },
     }
     if platform == 'instagram':
         opts['http_headers'] = {
-            'User-Agent': 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36'
+            'User-Agent': 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 '
+                          '(KHTML, like Gecko) Chrome/122.0.0.0 Mobile Safari/537.36'
         }
     ck = os.path.join(OUTPUT_DIR, 'cookies.txt') if OUTPUT_DIR else ''
     if ck and os.path.exists(ck):
