@@ -37,7 +37,6 @@ def to_persian(n):
     return str(n).translate(str.maketrans('0123456789', '۰۱۲۳۴۵۶۷۸۹'))
 
 def valid(url):
-    # پشتیبانی از www، m، music و هر زیردامنه یوتیوب/اینستاگرام
     return bool(re.match(
         r'(https?://)?([a-z0-9-]+\.)*(youtube\.com|youtu\.be|instagram\.com|instagr\.am)/.+',
         url, re.I
@@ -112,33 +111,66 @@ def pick_best_audio(formats):
     cands.sort(key=lambda x: x[0])
     return cands[0][1]
 
-def base_opts(platform=''):
+def _make_opts(platform='', client_list=None, use_cookies=False):
     opts = {
         'quiet': True,
         'no_warnings': True,
         'noplaylist': True,
         'socket_timeout': 60,
-        'retries': 5,
-        'fragment_retries': 5,
+        'retries': 3,
+        'fragment_retries': 3,
         'extractor_retries': 2,
         'overwrites': True,
     }
-    if platform == 'youtube':
-        # اجتناب از کلاینت‌های محدودشده android/ios و استفاده از tv/mweb/web
-        opts['extractor_args'] = {
-            'youtube': {
-                'player_client': ['tv', 'mweb', 'web_safari', 'web']
-            }
-        }
+    if platform == 'youtube' and client_list:
+        opts['extractor_args'] = {'youtube': {'player_client': client_list}}
     if platform == 'instagram':
         opts['http_headers'] = {
             'User-Agent': 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 '
                           '(KHTML, like Gecko) Chrome/122.0.0.0 Mobile Safari/537.36'
         }
-    ck = os.path.join(OUTPUT_DIR, 'cookies.txt') if OUTPUT_DIR else ''
-    if ck and os.path.exists(ck):
-        opts['cookiefile'] = ck
+    if use_cookies and OUTPUT_DIR:
+        ck = os.path.join(OUTPUT_DIR, 'cookies.txt')
+        if os.path.exists(ck):
+            opts['cookiefile'] = ck
     return opts
+
+def _has_real_video(info):
+    for f in (info.get('formats') or []):
+        if f.get('vcodec', 'none') != 'none':
+            return True
+    return False
+
+def extract_info_smart(url):
+    """اولویت دقیقاً مثل نسخه ویندوز (پیش‌فرض، بدون کوکی)، سپس کلاینت‌های سازگار با موبایل"""
+    platform = detect_platform(url)
+    attempts = [
+        # 1) دقیقاً رفتار ویندوز: بدون تحمیل کلاینت و بدون کوکی
+        (platform, None, False),
+        # 2) کلاینت‌های بدون نیاز به JS runtime در اندروید
+        ('youtube', ['android_vr', 'tv_simply', 'ios'], False) if platform == 'youtube' else None,
+        # 3) با کوکی و کلاینت‌های موبایلی
+        ('youtube', ['android_vr', 'tv_simply', 'ios'], True) if platform == 'youtube' else None,
+        # 4) با کوکی و پیش‌فرض
+        (platform, None, True),
+    ]
+    last_err = None
+    for att in attempts:
+        if not att: continue
+        p, clients, use_ck = att
+        opts = _make_opts(p, clients, use_ck)
+        opts['skip_download'] = True
+        opts['format'] = 'all'
+        opts['ignore_no_formats_error'] = True
+        try:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                info = ydl.extract_info(url, download=False)
+            if info and _has_real_video(info):
+                return info, platform
+        except Exception as ex:
+            last_err = ex
+            continue
+    raise RuntimeError(str(last_err) if last_err else 'هیچ فرمت قابل دانلودی پیدا نشد')
 
 def build_option_from_video(v, audio, audio_size, duration):
     has_audio = v.get('acodec','none') != 'none'
@@ -165,16 +197,10 @@ def probe(url):
     if not valid(url):
         return json.dumps({"error": "لینک یوتیوب یا اینستاگرام معتبر نیست"}, ensure_ascii=False)
 
-    platform = detect_platform(url)
     try:
-        opts = base_opts(platform)
-        opts['skip_download'] = True
-        opts['format'] = 'all'  # جلوگیری از خطای Requested format is not available
-        opts['ignore_no_formats_error'] = True
-        with yt_dlp.YoutubeDL(opts) as ydl:
-            info = ydl.extract_info(url, download=False)
+        info, platform = extract_info_smart(url)
     except Exception as ex:
-        return json.dumps({"error": str(ex), "platform": platform}, ensure_ascii=False)
+        return json.dumps({"error": str(ex), "platform": detect_platform(url)}, ensure_ascii=False)
 
     duration = info.get('duration') or 0
     formats = info.get('formats') or []
@@ -196,7 +222,6 @@ def probe(url):
             opt['label'] = 'کیفیت ' + to_persian(actual_h) + 'p'
             options.append(opt)
 
-        # اگر 720p یا 480p نبود، حداقل بهترین کیفیت موجود را بده
         if not options:
             v = pick_best_video(formats)
             if v:
@@ -236,16 +261,33 @@ def probe(url):
     }, ensure_ascii=False)
 
 def _download_one(url, fmt, prefix, hook, platform):
-    opts = base_opts(platform)
-    opts['format'] = fmt
-    opts['outtmpl'] = os.path.join(TMP_DIR, prefix + '.%(ext)s')
-    opts['progress_hooks'] = [hook]
-    with yt_dlp.YoutubeDL(opts) as ydl:
-        ydl.download([url])
-    cands = glob.glob(os.path.join(TMP_DIR, prefix + '.*'))
-    if not cands:
-        raise RuntimeError('فایل دانلودشده پیدا نشد')
-    return cands[0]
+    attempts = [
+        (platform, None, False),
+        ('youtube', ['android_vr', 'tv_simply', 'ios'], False) if platform == 'youtube' else None,
+        ('youtube', ['android_vr', 'tv_simply', 'ios'], True) if platform == 'youtube' else None,
+        (platform, None, True),
+    ]
+    last_err = None
+    for att in attempts:
+        if not att: continue
+        p, clients, use_ck = att
+        for f in glob.glob(os.path.join(TMP_DIR, prefix + '.*')):
+            try: os.remove(f)
+            except Exception: pass
+        opts = _make_opts(p, clients, use_ck)
+        opts['format'] = fmt
+        opts['outtmpl'] = os.path.join(TMP_DIR, prefix + '.%(ext)s')
+        opts['progress_hooks'] = [hook]
+        try:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                ydl.download([url])
+            cands = glob.glob(os.path.join(TMP_DIR, prefix + '.*'))
+            if cands:
+                return cands[0]
+        except Exception as ex:
+            last_err = ex
+            continue
+    raise RuntimeError(str(last_err) if last_err else 'فایل دانلودشده پیدا نشد')
 
 def download(url, v_fmt, a_fmt, label, title_hint):
     url = (url or '').strip()
@@ -257,11 +299,7 @@ def download(url, v_fmt, a_fmt, label, title_hint):
     platform = detect_platform(url)
     try:
         set_progress(5, 'استخراج اطلاعات و آماده‌سازی...')
-        opts = base_opts(platform)
-        opts['skip_download'] = True
-        opts['format'] = 'all'  # همین‌جا هم برای گرفتن متادیتا
-        with yt_dlp.YoutubeDL(opts) as ydl:
-            info = ydl.extract_info(url, download=False)
+        info, platform = extract_info_smart(url)
         if CANCEL_EVENT.is_set(): raise RuntimeError('لغو شد')
 
         title = safe_name(info.get('title') or title_hint or 'video')
